@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Service Worker 检查工具</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 2rem;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 1rem;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1rem;
+            margin: 0.5rem 0.5rem 0.5rem 0;
+        }
+        button:hover {
+            background: #5568d3;
+        }
+        #results {
+            margin-top: 2rem;
+            padding: 1rem;
+            background: #f9f9f9;
+            border-radius: 5px;
+            white-space: pre-wrap;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .warning { color: #ffc107; }
+        .info { color: #17a2b8; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Service Worker 检查工具</h1>
+        <p>点击下面的按钮检查 Service Worker 状态和缓存</p>
+        <button onclick="checkServiceWorker()">检查 Service Worker</button>
+        <button onclick="checkCacheStorage()">检查 Cache Storage</button>
+        <button onclick="checkAll()">检查全部</button>
+        <button onclick="clearResults()">清空结果</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const resultsDiv = document.getElementById('results');
+        
+        function log(message, type = 'info') {
+            const className = type === 'success' ? 'success' : 
+                            type === 'error' ? 'error' : 
+                            type === 'warning' ? 'warning' : 'info';
+            resultsDiv.innerHTML += `<span class="${className}">${message}</span>\n`;
+            resultsDiv.scrollTop = resultsDiv.scrollHeight;
+        }
+        
+        function clearResults() {
+            resultsDiv.innerHTML = '';
+        }
+        
+        async function checkServiceWorker() {
+            clearResults();
+            log('=== Service Worker 检查 ===\n', 'info');
+            
+            // 检查支持
+            if (!('serviceWorker' in navigator)) {
+                log('❌ 浏览器不支持 Service Worker', 'error');
+                return;
+            }
+            log('✅ 浏览器支持 Service Worker\n', 'success');
+            
+            // 检查注册
+            try {
+                const registration = await navigator.serviceWorker.getRegistration();
+                
+                if (registration) {
+                    log('✅ Service Worker 已注册', 'success');
+                    log(`📍 Scope: ${registration.scope}`, 'info');
+                    log(`📍 当前 URL: ${window.location.href}`, 'info');
+                    
+                    const expectedScope = window.location.origin + '/';
+                    if (registration.scope === expectedScope) {
+                        log(`✅ Scope 正确: ${expectedScope}`, 'success');
+                    } else {
+                        log(`⚠️ Scope 不匹配: ${registration.scope} (期望: ${expectedScope})`, 'warning');
+                    }
+                    
+                    // 状态检查
+                    if (registration.active) {
+                        log('✅ 状态: activated (active)', 'success');
+                        log(`📍 Active Worker Script: ${registration.active.scriptURL}`, 'info');
+                    } else if (registration.installing) {
+                        log('⏳ 状态: installing', 'warning');
+                    } else if (registration.waiting) {
+                        log('⏸️ 状态: waiting', 'warning');
+                    } else {
+                        log('❓ 状态: 未知', 'warning');
+                    }
+                    
+                    // 所有注册
+                    const allRegistrations = await navigator.serviceWorker.getRegistrations();
+                    log(`\n📊 所有注册的 Service Workers: ${allRegistrations.length}`, 'info');
+                    allRegistrations.forEach((reg, index) => {
+                        log(`  ${index + 1}. Scope: ${reg.scope}`, 'info');
+                        if (reg.active) log(`     Active: ${reg.active.scriptURL}`, 'info');
+                        if (reg.waiting) log(`     Waiting: ${reg.waiting.scriptURL}`, 'info');
+                        if (reg.installing) log(`     Installing: ${reg.installing.scriptURL}`, 'info');
+                    });
+                    
+                } else {
+                    log('❌ Service Worker 未注册', 'error');
+                    log('💡 提示: 确保使用生产构建 (npm run build)', 'info');
+                    log('💡 提示: 确保通过 HTTPS 访问 (https://localhost)', 'info');
+                }
+            } catch (error) {
+                log(`❌ 检查 Service Worker 时出错: ${error.message}`, 'error');
+            }
+        }
+        
+        async function checkCacheStorage() {
+            clearResults();
+            log('=== Cache Storage 检查 ===\n', 'info');
+            
+            try {
+                const cacheNames = await caches.keys();
+                log(`📦 找到 ${cacheNames.length} 个缓存:`, 'info');
+                
+                if (cacheNames.length === 0) {
+                    log('⚠️ 没有找到缓存条目', 'warning');
+                    log('💡 提示: 可能需要刷新页面或等待 Service Worker 缓存资源', 'info');
+                } else {
+                    for (const cacheName of cacheNames) {
+                        log(`\n📦 缓存名称: ${cacheName}`, 'info');
+                        const cache = await caches.open(cacheName);
+                        const keys = await cache.keys();
+                        log(`   条目数量: ${keys.length}`, 'info');
+                        
+                        // 显示前 10 个条目
+                        const previewKeys = keys.slice(0, 10);
+                        previewKeys.forEach((request, index) => {
+                            const url = request.url;
+                            log(`   ${index + 1}. ${url}`, 'info');
+                        });
+                        if (keys.length > 10) {
+                            log(`   ... 还有 ${keys.length - 10} 个条目`, 'info');
+                        }
+                        
+                        // 检查是否是 Workbox 缓存
+                        if (cacheName.includes('workbox') || 
+                            cacheName.includes('precache') ||
+                            cacheName === 'images-cache' ||
+                            cacheName === 'static-resources' ||
+                            cacheName === 'api-cache' ||
+                            cacheName === 'tensorflow-cache') {
+                            log(`   ✅ 这是 Workbox 缓存`, 'success');
+                        }
+                    }
+                }
+            } catch (error) {
+                log(`❌ 检查 Cache Storage 时出错: ${error.message}`, 'error');
+            }
+        }
+        
+        async function checkAll() {
+            clearResults();
+            await checkServiceWorker();
+            log('\n', 'info');
+            await checkCacheStorage();
+            
+            log('\n=== 检查完成 ===', 'info');
+            log('\n💡 如果 Service Worker 未注册，请检查:', 'info');
+            log('   1. 是否使用生产构建 (npm run build)', 'info');
+            log('   2. 是否通过 HTTPS 访问 (https://localhost)', 'info');
+            log('   3. 浏览器控制台是否有错误信息', 'info');
+            log('   4. Chrome DevTools → Application → Service Workers 中的状态', 'info');
+        }
+        
+        // 页面加载时自动检查
+        window.addEventListener('load', () => {
+            log('页面已加载，点击按钮开始检查...', 'info');
+            log('当前 URL: ' + window.location.href, 'info');
+        });
+    </script>
+</body>
+</html>
+
